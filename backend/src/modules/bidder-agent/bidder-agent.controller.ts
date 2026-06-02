@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
@@ -13,6 +22,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { User } from '../users/user.entity';
 import { BidderAgentService } from './bidder-agent.service';
+import { BidderAgentStatus } from './bidder-agent.entity';
 import { IsBoolean, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -39,6 +49,29 @@ class UpdateBidderAgentDto {
   @Min(0)
   @Type(() => Number)
   maxBidAmount?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  autoBidEnabled?: boolean;
+}
+
+class UpdateAgentConfigDto {
+  @ApiPropertyOptional({
+    description: 'Natural-language config used by the scoring engine',
+    example: 'Bid on React, Next.js, or TypeScript jobs above ৳5000.',
+  })
+  @IsOptional()
+  @IsString()
+  nlConfig?: string;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 100, example: 70 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  @Type(() => Number)
+  scoreThreshold?: number;
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()
@@ -108,5 +141,38 @@ export class BidderAgentController {
   @Post('me/test-score')
   testScore(@CurrentUser() user: User, @Body() dto: TestScoreDto) {
     return this.bidderAgentService.testScore(user.id, dto);
+  }
+
+  @ApiOperation({ summary: 'List my bidder agents (single-element; one agent per user)' })
+  @Roles('freelancer')
+  @Get('list')
+  listAgents(@CurrentUser() user: User) {
+    return this.bidderAgentService.listForUser(user.id);
+  }
+
+  @ApiOperation({ summary: 'Update agent config (one agent per user; :id ignored)' })
+  @Roles('freelancer')
+  @Patch(':id/config')
+  updateAgentConfig(@CurrentUser() user: User, @Body() dto: UpdateAgentConfigDto) {
+    const update: {
+      nlConfig?: string;
+      bidThreshold?: number;
+      autoBidEnabled?: boolean;
+    } = {};
+    if (dto.nlConfig !== undefined) update.nlConfig = dto.nlConfig;
+    if (dto.scoreThreshold !== undefined) update.bidThreshold = dto.scoreThreshold;
+    if (dto.autoBidEnabled !== undefined) update.autoBidEnabled = dto.autoBidEnabled;
+    return this.bidderAgentService.update(user.id, update);
+  }
+
+  @ApiOperation({ summary: 'Pause or resume my bidder agent (one agent per user; :id ignored)' })
+  @Roles('freelancer')
+  @Post(':id/:action')
+  setAgentStatus(@CurrentUser() user: User, @Param('action') action: string) {
+    if (action !== 'pause' && action !== 'resume') {
+      throw new BadRequestException('action must be "pause" or "resume"');
+    }
+    const status = action === 'pause' ? BidderAgentStatus.PAUSED : BidderAgentStatus.ACTIVE;
+    return this.bidderAgentService.setStatus(user.id, status);
   }
 }

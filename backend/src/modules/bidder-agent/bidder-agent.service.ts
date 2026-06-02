@@ -8,7 +8,7 @@ import { BidderAgent, BidderAgentStatus } from './bidder-agent.entity';
 import { ScoringService } from './scoring.service';
 import { BidsService } from '../bids/bids.service';
 import { JobPostedEvent } from '../jobs/jobs.service';
-import { BidType } from '../bids/bid.entity';
+import { Bid, BidStatus, BidType } from '../bids/bid.entity';
 import { v4 as uuidv4 } from 'uuid';
 
 export const BIDDER_QUEUE = 'bidder-agent';
@@ -17,6 +17,7 @@ export const BIDDER_QUEUE = 'bidder-agent';
 export class BidderAgentService {
   constructor(
     @InjectRepository(BidderAgent) private agentRepo: Repository<BidderAgent>,
+    @InjectRepository(Bid) private bidRepo: Repository<Bid>,
     @InjectQueue(BIDDER_QUEUE) private bidderQueue: Queue,
     private scoringService: ScoringService,
     private bidsService: BidsService,
@@ -57,6 +58,42 @@ export class BidderAgentService {
     if (dto.status !== undefined) agent.status = dto.status;
 
     return this.agentRepo.save(agent);
+  }
+
+  async setStatus(userId: string, status: BidderAgentStatus): Promise<BidderAgent> {
+    const agent = await this.findByUser(userId);
+    agent.status = status;
+    return this.agentRepo.save(agent);
+  }
+
+  // One bidder agent per user; returns a single-element list with bid stats.
+  async listForUser(userId: string) {
+    const agent = await this.findByUser(userId);
+
+    const [bidsPlaced, bidsWon] = await Promise.all([
+      this.bidRepo.count({ where: { bidderId: userId } }),
+      this.bidRepo.count({ where: { bidderId: userId, status: BidStatus.ACCEPTED } }),
+    ]);
+
+    const statusMap: Record<BidderAgentStatus, string> = {
+      [BidderAgentStatus.ACTIVE]: 'active',
+      [BidderAgentStatus.PAUSED]: 'paused',
+      [BidderAgentStatus.DORMANT]: 'idle',
+      [BidderAgentStatus.DISABLED]: 'idle',
+    };
+
+    return [
+      {
+        id: agent.id,
+        name: 'My Bidder Agent',
+        status: statusMap[agent.status],
+        autoBid: agent.autoBidEnabled,
+        scoreThreshold: agent.bidThreshold,
+        bidsPlaced,
+        bidsWon,
+        createdAt: agent.provisionedAt,
+      },
+    ];
   }
 
   async testScore(userId: string, jobSnapshot: { title: string; description: string; category?: string; skillsRequired?: string[]; budgetMin?: number; budgetMax?: number; deadline?: Date }) {
