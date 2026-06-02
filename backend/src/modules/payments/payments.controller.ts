@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
@@ -8,8 +8,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { User } from '../users/user.entity';
+import { PaymentStatus } from './payment.entity';
 import { PaymentsService } from './payments.service';
 import { IsOptional, IsString, IsUUID } from 'class-validator';
 
@@ -39,6 +42,97 @@ export class PaymentsController {
   @Get('history')
   history(@CurrentUser() user: User) {
     return this.paymentsService.findByUser(user.id);
+  }
+
+  @ApiOperation({ summary: 'List my payments with totals (buyer only)' })
+  @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('buyer')
+  async listBuyerPayments(
+    @CurrentUser() user: User,
+    @Query('page') page = '1',
+    @Query('limit') limit = '20',
+  ) {
+    const pageNum = Number(page) || 1;
+    const limitNum = Number(limit) || 20;
+
+    const payments = await this.paymentsService.findByBuyer(user.id);
+    const total = payments.length;
+
+    const spentStatuses = [
+      PaymentStatus.HELD,
+      PaymentStatus.RELEASED,
+      PaymentStatus.DISPUTED,
+      PaymentStatus.PARTIALLY_REFUNDED,
+    ];
+    let totalSpent = 0;
+    let totalHeld = 0;
+    for (const p of payments) {
+      const amount = Number(p.amount);
+      if (spentStatuses.includes(p.status)) totalSpent += amount;
+      if (p.status === PaymentStatus.HELD) totalHeld += amount;
+    }
+
+    const start = (pageNum - 1) * limitNum;
+    const pageRows = payments.slice(start, start + limitNum);
+    const titles = await this.paymentsService.getJobTitles(
+      pageRows.map((p) => p.id),
+    );
+
+    const items = pageRows.map((p) => ({
+      id: p.id,
+      jobId: p.jobId,
+      jobTitle: titles[p.id] ?? '',
+      amount: Number(p.amount),
+      platformFee: Number(p.platformFee),
+      status: p.status,
+      createdAt: p.createdAt,
+    }));
+
+    return { items, total, totalSpent, totalHeld };
+  }
+
+  @ApiOperation({ summary: 'List my payouts with totals (freelancer only)' })
+  @Get('freelancer')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('freelancer')
+  async listFreelancerPayouts(
+    @CurrentUser() user: User,
+    @Query('page') page = '1',
+    @Query('limit') limit = '20',
+  ) {
+    const pageNum = Number(page) || 1;
+    const limitNum = Number(limit) || 20;
+
+    const payments = await this.paymentsService.findByFreelancer(user.id);
+    const total = payments.length;
+
+    let totalEarned = 0;
+    let totalPending = 0;
+    for (const p of payments) {
+      const netAmount = Number(p.amount) - Number(p.platformFee);
+      if (p.status === PaymentStatus.RELEASED) totalEarned += netAmount;
+      if (p.status === PaymentStatus.HELD) totalPending += netAmount;
+    }
+
+    const start = (pageNum - 1) * limitNum;
+    const pageRows = payments.slice(start, start + limitNum);
+    const titles = await this.paymentsService.getJobTitles(
+      pageRows.map((p) => p.id),
+    );
+
+    const items = pageRows.map((p) => ({
+      id: p.id,
+      jobId: p.jobId,
+      jobTitle: titles[p.id] ?? '',
+      grossAmount: Number(p.amount),
+      platformFee: Number(p.platformFee),
+      netAmount: Number(p.amount) - Number(p.platformFee),
+      status: p.status,
+      createdAt: p.createdAt,
+    }));
+
+    return { items, total, totalEarned, totalPending };
   }
 
   @ApiOperation({

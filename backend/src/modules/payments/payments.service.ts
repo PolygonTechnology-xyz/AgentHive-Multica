@@ -264,6 +264,40 @@ export class PaymentsService {
     });
   }
 
+  async findByBuyer(buyerId: string): Promise<Payment[]> {
+    return this.paymentRepo.find({
+      where: { buyerId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findByFreelancer(freelancerId: string): Promise<Payment[]> {
+    return this.paymentRepo.find({
+      where: { freelancerId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  /**
+   * Map payment id -> job title. The payments.job_id column is varchar while
+   * jobs.id is uuid, so the join must cast the uuid to text.
+   */
+  async getJobTitles(paymentIds: string[]): Promise<Record<string, string>> {
+    if (paymentIds.length === 0) return {};
+    const rows = await this.paymentRepo
+      .createQueryBuilder('p')
+      .leftJoin('jobs', 'job', 'job.id::text = p.job_id')
+      .select('p.id', 'paymentId')
+      .addSelect('job.title', 'jobTitle')
+      .where('p.id IN (:...paymentIds)', { paymentIds })
+      .getRawMany<{ paymentId: string; jobTitle: string | null }>();
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      map[row.paymentId] = row.jobTitle ?? '';
+    }
+    return map;
+  }
+
   async findById(id: string): Promise<Payment> {
     const p = await this.paymentRepo.findOne({ where: { id } });
     if (!p) throw new NotFoundException('Payment not found');
