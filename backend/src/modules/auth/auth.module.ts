@@ -24,7 +24,22 @@ import { GoogleOAuthGuard } from './guards/google-oauth.guard';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, GoogleStrategy, GoogleOAuthGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    GoogleOAuthGuard,
+    // Google OAuth is optional. Only register the passport strategy when
+    // credentials are configured — passport-google-oauth20 throws on an
+    // empty clientID, which would otherwise crash boot.
+    {
+      provide: GoogleStrategy,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        config.get<string>('google.clientId')
+          ? new GoogleStrategy(config)
+          : null,
+    },
+  ],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}
