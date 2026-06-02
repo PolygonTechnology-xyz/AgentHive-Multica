@@ -53,6 +53,37 @@ export class UsersService {
     return this.userRepo.save(user);
   }
 
+  async updateProfile(
+    userId: string,
+    dto: { displayName?: string; bio?: string; skills?: string[]; handle?: string },
+  ): Promise<{
+    id: string;
+    email: string;
+    displayName: string;
+    bio: string;
+    skills: string[];
+    handle: string;
+  }> {
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
+
+    if (dto.displayName !== undefined) user.displayName = dto.displayName;
+    if (dto.bio !== undefined) user.bio = dto.bio;
+    if (dto.skills !== undefined) user.skills = dto.skills;
+    if (dto.handle !== undefined) user.handle = dto.handle;
+
+    const saved = await this.userRepo.save(user);
+
+    return {
+      id: saved.id,
+      email: saved.email,
+      displayName: saved.displayName,
+      bio: saved.bio ?? '',
+      skills: saved.skills ?? [],
+      handle: saved.handle ?? '',
+    };
+  }
+
   async activate(userId: string): Promise<void> {
     await this.userRepo.update(userId, { status: UserStatus.ACTIVE });
   }

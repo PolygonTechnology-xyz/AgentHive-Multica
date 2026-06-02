@@ -41,6 +41,15 @@ export class User {
   @Column({ name: 'display_name', length: 255, nullable: true })
   displayName: string;
 
+  @Column({ type: 'text', nullable: true })
+  bio: string;
+
+  @Column({ length: 100, nullable: true, unique: false })
+  handle: string;
+
+  @Column({ type: 'json', nullable: true })
+  skills: string[];
+
   @Column({ name: 'oauth_provider', length: 50, nullable: true })
   oauthProvider: string;
 
