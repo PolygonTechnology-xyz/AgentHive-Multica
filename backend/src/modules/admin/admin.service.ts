@@ -102,6 +102,39 @@ export class AdminService {
     return this.disputesService.resolve(id, dto, adminId);
   }
 
+  async getDispute(id: string): Promise<Dispute> {
+    return this.disputeRepo.findOneOrFail({ where: { id } });
+  }
+
+  // Lightweight status update for the admin disputes detail view.
+  // resolve -> RESOLVED_BUYER (default), cancel -> WITHDRAWN.
+  async setDisputeStatus(
+    id: string,
+    action: 'resolve' | 'cancel',
+    adminNote: string,
+    adminId: string,
+  ): Promise<Dispute> {
+    const dispute = await this.disputeRepo.findOneOrFail({ where: { id } });
+    const oldStatus = dispute.status;
+
+    dispute.status =
+      action === 'resolve' ? DisputeStatus.RESOLVED_BUYER : DisputeStatus.WITHDRAWN;
+    dispute.resolution = adminNote;
+    dispute.resolvedById = adminId;
+
+    const saved = await this.disputeRepo.save(dispute);
+
+    await this.auditLogService.write({
+      actorId: adminId,
+      action: 'ADMIN_SET_DISPUTE_STATUS',
+      resourceType: 'dispute',
+      resourceId: id,
+      metadata: { oldStatus, newStatus: saved.status, action },
+    });
+
+    return saved;
+  }
+
   async listAuditLogs(opts: {
     page?: number;
     limit?: number;

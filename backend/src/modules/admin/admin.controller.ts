@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Query,
   UseGuards,
@@ -108,6 +110,39 @@ export class AdminController {
     @CurrentUser() admin: User,
   ) {
     return this.adminService.resolveDispute(id, dto, admin.id);
+  }
+
+  @ApiOperation({ summary: 'Get a single dispute (detail view)' })
+  @Get('disputes/:id')
+  async getDispute(@Param('id', ParseUUIDPipe) id: string) {
+    const dispute = await this.adminService.getDispute(id);
+    // raisedBy / againstUser are user ids (name lookup not done here).
+    return {
+      id: dispute.id,
+      jobId: dispute.jobId,
+      raisedBy: dispute.filedById,
+      againstUser: dispute.resolvedById ?? '',
+      reason: dispute.reason,
+      details: dispute.reason,
+      status: dispute.status,
+      adminNote: dispute.resolution ?? '',
+      createdAt: dispute.createdAt,
+      updatedAt: dispute.updatedAt,
+    };
+  }
+
+  @ApiOperation({ summary: 'Resolve or cancel a dispute (sets status + admin note)' })
+  @Patch('disputes/:id/:action')
+  setDisputeStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('action') action: string,
+    @Body('adminNote') adminNote: string,
+    @CurrentUser() admin: User,
+  ) {
+    if (action !== 'resolve' && action !== 'cancel') {
+      throw new BadRequestException('action must be "resolve" or "cancel"');
+    }
+    return this.adminService.setDisputeStatus(id, action, adminNote, admin.id);
   }
 
   @ApiOperation({ summary: 'Bull queue health: counts + last 20 failed jobs' })
