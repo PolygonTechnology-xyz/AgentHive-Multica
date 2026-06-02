@@ -6,8 +6,10 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like, Between, FindOptionsWhere } from 'typeorm';
+import { Repository, Like, Between, FindOptionsWhere, Not, In } from 'typeorm';
 import { Job, JobStatus } from './job.entity';
+import { Bid } from '../bids/bid.entity';
+import { Payment, PaymentStatus } from '../payments/payment.entity';
 import { CreateJobDto } from './dto/create-job.dto';
 import { FilterJobsDto } from './dto/filter-jobs.dto';
 import { paginate, PaginatedResult } from '../../common/dto/pagination.dto';
@@ -21,8 +23,112 @@ export class JobPostedEvent {
 export class JobsService {
   constructor(
     @InjectRepository(Job) private jobRepo: Repository<Job>,
+    @InjectRepository(Bid) private bidRepo: Repository<Bid>,
+    @InjectRepository(Payment) private paymentRepo: Repository<Payment>,
     private eventEmitter: EventEmitter2,
   ) {}
+
+  async getBuyerStats(buyerId: string): Promise<{
+    active: number;
+    bids: number;
+    completed: number;
+    spent: number;
+  }> {
+    const [active, completed, bids, spentRow] = await Promise.all([
+      this.jobRepo.count({
+        where: {
+          buyerId,
+          status: Not(In([JobStatus.COMPLETED, JobStatus.CANCELLED])),
+        },
+      }),
+      this.jobRepo.count({ where: { buyerId, status: JobStatus.COMPLETED } }),
+      this.bidRepo
+        .createQueryBuilder('bid')
+        .innerJoin('jobs', 'job', 'job.id::text = bid.job_id')
+        .where('job.buyer_id = :buyerId', { buyerId })
+        .getCount(),
+      this.paymentRepo
+        .createQueryBuilder('p')
+        .select('COALESCE(SUM(p.amount), 0)', 'sum')
+        .where('p.buyer_id = :buyerId', { buyerId })
+        .andWhere('p.status IN (:...statuses)', {
+          statuses: [
+            PaymentStatus.HELD,
+            PaymentStatus.RELEASED,
+            PaymentStatus.DISPUTED,
+            PaymentStatus.PARTIALLY_REFUNDED,
+          ],
+        })
+        .getRawOne<{ sum: string }>(),
+    ]);
+
+    return { active, completed, bids, spent: Number(spentRow?.sum ?? 0) };
+  }
+
+  async getFreelancerJobs(
+    freelancerId: string,
+    page: number,
+    limit: number,
+    status?: string,
+  ): Promise<{
+    items: Array<{
+      id: string;
+      title: string;
+      status: string;
+      amount: number;
+      currency: string;
+      deadline: Date | null;
+    }>;
+    total: number;
+  }> {
+    const qb = this.jobRepo
+      .createQueryBuilder('job')
+      .innerJoin(
+        'dispatches',
+        'd',
+        'd.job_id = job.id::text AND d.freelancer_id = :fid',
+        { fid: freelancerId },
+      )
+      .leftJoin('bids', 'b', 'b.id::text = d.bid_id');
+
+    if (status && status !== 'all') {
+      qb.andWhere('job.status = :status', { status });
+    }
+
+    const total = await qb.getCount();
+
+    const rows = await qb
+      .select([
+        'job.id AS id',
+        'job.title AS title',
+        'job.status AS status',
+        'COALESCE(b.amount, 0) AS amount',
+        'COALESCE(b.currency, job.currency) AS currency',
+        'job.deadline AS deadline',
+      ])
+      .orderBy('job.created_at', 'DESC')
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .getRawMany<{
+        id: string;
+        title: string;
+        status: string;
+        amount: string;
+        currency: string;
+        deadline: Date | null;
+      }>();
+
+    const items = rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      amount: Number(r.amount),
+      currency: r.currency,
+      deadline: r.deadline,
+    }));
+
+    return { items, total };
+  }
 
   async create(buyerId: string, dto: CreateJobDto): Promise<Job> {
     const job = this.jobRepo.create({

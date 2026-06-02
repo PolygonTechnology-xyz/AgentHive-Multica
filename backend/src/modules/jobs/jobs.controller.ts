@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -61,10 +62,40 @@ export class JobsController {
     return this.jobsService.findByBuyer(user.id);
   }
 
+  @ApiOperation({ summary: 'Buyer dashboard stats (active jobs, total bids, completed, spent)' })
+  @ApiBearerAuth('JWT')
+  @ApiCookieAuth('access_token')
+  @Get('stats')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('buyer')
+  getStats(@CurrentUser() user: User) {
+    return this.jobsService.getBuyerStats(user.id);
+  }
+
+  @ApiOperation({ summary: 'List jobs dispatched to me (freelancer)' })
+  @ApiBearerAuth('JWT')
+  @ApiCookieAuth('access_token')
+  @Get('freelancer')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('freelancer')
+  findFreelancerJobs(
+    @CurrentUser() user: User,
+    @Query('page') page = '1',
+    @Query('limit') limit = '20',
+    @Query('status') status?: string,
+  ) {
+    return this.jobsService.getFreelancerJobs(
+      user.id,
+      Math.max(1, Number(page) || 1),
+      Math.min(100, Math.max(1, Number(limit) || 20)),
+      status,
+    );
+  }
+
   @ApiOperation({ summary: 'Get job detail' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @Get(':id')
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.jobsService.findById(id);
   }
 
