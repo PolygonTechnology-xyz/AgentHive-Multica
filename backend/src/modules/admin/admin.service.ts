@@ -10,7 +10,7 @@ import { Dispute, DisputeStatus } from '../disputes/dispute.entity';
 import { ResolveDisputeDto } from '../disputes/dto/resolve-dispute.dto';
 import { DisputesService } from '../disputes/disputes.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { BIDDER_QUEUE } from './admin.module';
+import { BIDDER_QUEUE } from '../bidder-agent/bidder-agent.service';
 
 @Injectable()
 export class AdminService {
