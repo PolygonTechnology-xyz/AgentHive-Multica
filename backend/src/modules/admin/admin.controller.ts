@@ -16,6 +16,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { IsNumber, IsOptional, Max, Min } from 'class-validator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -25,6 +26,24 @@ import { DisputeStatus } from '../disputes/dispute.entity';
 import { ResolveDisputeDto } from '../disputes/dto/resolve-dispute.dto';
 import { AdminService } from './admin.service';
 
+class UpdateConfigDto {
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  platformFeePercent?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  minBudget?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  maxBudget?: number;
+}
+
 @ApiTags('Admin')
 @ApiBearerAuth('JWT')
 @ApiCookieAuth('access_token')
@@ -33,6 +52,18 @@ import { AdminService } from './admin.service';
 @Roles('admin')
 export class AdminController {
   constructor(private adminService: AdminService) {}
+
+  @ApiOperation({ summary: 'Get editable platform settings (commission, budget limits)' })
+  @Get('config')
+  getConfig() {
+    return this.adminService.getConfig();
+  }
+
+  @ApiOperation({ summary: 'Update platform settings' })
+  @Patch('config')
+  updateConfig(@CurrentUser() user: User, @Body() dto: UpdateConfigDto) {
+    return this.adminService.updateConfig(dto, user.id);
+  }
 
   @ApiOperation({ summary: 'List all users with filters' })
   @ApiQuery({ name: 'page', required: false, type: Number })

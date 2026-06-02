@@ -10,6 +10,7 @@ import { Dispute, DisputeStatus } from '../disputes/dispute.entity';
 import { ResolveDisputeDto } from '../disputes/dto/resolve-dispute.dto';
 import { DisputesService } from '../disputes/disputes.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { PlatformSetting } from './platform-setting.entity';
 import { BIDDER_QUEUE } from '../bidder-agent/bidder-agent.service';
 
 @Injectable()
@@ -19,10 +20,55 @@ export class AdminService {
     @InjectRepository(Job) private jobRepo: Repository<Job>,
     @InjectRepository(Payment) private paymentRepo: Repository<Payment>,
     @InjectRepository(Dispute) private disputeRepo: Repository<Dispute>,
+    @InjectRepository(PlatformSetting)
+    private settingRepo: Repository<PlatformSetting>,
     @InjectQueue(BIDDER_QUEUE) private bidderQueue: Queue,
     private disputesService: DisputesService,
     private auditLogService: AuditLogService,
   ) {}
+
+  async getConfig(): Promise<{
+    platformFeePercent: number;
+    minBudget: number;
+    maxBudget: number;
+  }> {
+    let s = await this.settingRepo.findOne({ where: { id: 'singleton' } });
+    if (!s) {
+      s = await this.settingRepo.save(
+        this.settingRepo.create({ id: 'singleton' }),
+      );
+    }
+    return {
+      platformFeePercent: Number(s.platformFeePercent),
+      minBudget: Number(s.minBudget),
+      maxBudget: Number(s.maxBudget),
+    };
+  }
+
+  async updateConfig(
+    dto: {
+      platformFeePercent?: number;
+      minBudget?: number;
+      maxBudget?: number;
+    },
+    adminId: string,
+  ) {
+    await this.getConfig(); // ensure the singleton row exists
+    const patch: Partial<PlatformSetting> = {};
+    if (dto.platformFeePercent !== undefined)
+      patch.platformFeePercent = dto.platformFeePercent;
+    if (dto.minBudget !== undefined) patch.minBudget = dto.minBudget;
+    if (dto.maxBudget !== undefined) patch.maxBudget = dto.maxBudget;
+    await this.settingRepo.update('singleton', patch);
+    await this.auditLogService.write({
+      actorId: adminId,
+      action: 'ADMIN_UPDATE_CONFIG',
+      resourceType: 'platform_settings',
+      resourceId: 'singleton',
+      metadata: patch as Record<string, unknown>,
+    });
+    return this.getConfig();
+  }
 
   async listUsers(page = 1, limit = 20, role?: string, status?: string, search?: string) {
     const qb = this.userRepo.createQueryBuilder('u');

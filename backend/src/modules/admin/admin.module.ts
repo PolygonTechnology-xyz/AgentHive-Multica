@@ -9,11 +9,12 @@ import { DisputesModule } from '../disputes/disputes.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { AdminService } from './admin.service';
 import { AdminController } from './admin.controller';
+import { PlatformSetting } from './platform-setting.entity';
 import { BIDDER_QUEUE } from '../bidder-agent/bidder-agent.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, Job, Payment, Dispute]),
+    TypeOrmModule.forFeature([User, Job, Payment, Dispute, PlatformSetting]),
     DisputesModule,
     AuditLogModule,
     BullModule.registerQueue({ name: BIDDER_QUEUE }),
